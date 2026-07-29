@@ -1,0 +1,700 @@
+{
+  "name": "AI Content Writer (OpenAI + Image)",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "AI Content Writer",
+        "formDescription": "Request a new article with a matching image.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Topic",
+              "fieldName": "topic",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Content Type",
+              "fieldName": "content_type",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Blog Post"
+                  },
+                  {
+                    "option": "Product Description"
+                  },
+                  {
+                    "option": "Social Caption"
+                  },
+                  {
+                    "option": "Newsletter"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Tone",
+              "fieldName": "tone",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Professional"
+                  },
+                  {
+                    "option": "Casual"
+                  },
+                  {
+                    "option": "Persuasive"
+                  },
+                  {
+                    "option": "Playful"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Target Keywords",
+              "fieldName": "keywords",
+              "placeholder": "comma separated"
+            },
+            {
+              "fieldLabel": "Word Count",
+              "fieldName": "word_count",
+              "placeholder": "e.g. 600"
+            }
+          ]
+        },
+        "options": {
+          "path": "content-request"
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000000",
+      "name": "Content Request Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c0ffee00-content-writer-001"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "topic",
+              "value": "={{ $json.topic.trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "b2",
+              "name": "content_type",
+              "value": "={{ $json.content_type }}",
+              "type": "string"
+            },
+            {
+              "id": "b3",
+              "name": "tone",
+              "value": "={{ $json.tone || 'Professional' }}",
+              "type": "string"
+            },
+            {
+              "id": "b4",
+              "name": "keywords",
+              "value": "={{ $json.keywords || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b5",
+              "name": "word_count",
+              "value": "={{ $json.word_count || 600 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000001-0000-4000-8000-000000000001",
+      "name": "Prepare Brief",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expert content strategist. Reply with a concise, structured outline only."
+            },
+            {
+              "role": "user",
+              "content": "=Create an outline for a {{ $json.content_type }} about \"{{ $json.topic }}\". Tone: {{ $json.tone }}. Keywords to include: {{ $json.keywords }}. Aim for roughly {{ $json.word_count }} words."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000002-0000-4000-8000-000000000002",
+      "name": "Generate Outline",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "OPENAICRED001",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o"
+        },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a professional writer. Write publish-ready content. Start with a single title line prefixed with 'TITLE: ' then the body."
+            },
+            {
+              "role": "user",
+              "content": "=Write a {{ $('Prepare Brief').item.json.content_type }} in a {{ $('Prepare Brief').item.json.tone }} tone about \"{{ $('Prepare Brief').item.json.topic }}\". Follow this outline:\n\n{{ $json.message.content }}\n\nTarget length: {{ $('Prepare Brief').item.json.word_count }} words. Naturally include: {{ $('Prepare Brief').item.json.keywords }}."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000003-0000-4000-8000-000000000003",
+      "name": "Generate Article",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "OPENAICRED001",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const raw=$input.item.json.message?.content || $input.item.json.text || '';\nconst lines=raw.split('\\n');\nlet title='';let body=raw;\nconst t=lines.find(l=>l.toUpperCase().startsWith('TITLE:'));\nif(t){title=t.replace(/title:/i,'').trim();body=raw.replace(t,'').trim();}\nelse{title=(lines[0]||'').trim();body=lines.slice(1).join('\\n').trim();}\nconst words=body.split(/\\s+/).filter(Boolean).length;\nreturn {json:{title,body,word_count_actual:words,topic:$('Prepare Brief').item.json.topic,content_type:$('Prepare Brief').item.json.content_type,tone:$('Prepare Brief').item.json.tone}};"
+      },
+      "id": "00000004-0000-4000-8000-000000000004",
+      "name": "Parse Article",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const d=$input.item.json;\nconst prompt=`Editorial hero image for an article titled \"${d.title}\". Subject: ${d.topic}. Clean, modern, high quality, no text overlay, professional lighting.`;\nreturn {json:{...d,image_prompt:prompt}};"
+      },
+      "id": "00000005-0000-4000-8000-000000000005",
+      "name": "Build Image Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "generate",
+        "prompt": "={{ $json.image_prompt }}",
+        "options": {
+          "size": "1024x1024",
+          "model": "dall-e-3",
+          "returnImageUrls": true
+        }
+      },
+      "id": "00000006-0000-4000-8000-000000000006",
+      "name": "Generate Image",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        1440,
+        0
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "OPENAICRED001",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "img",
+              "leftValue": "={{ $json.url || $json.data?.[0]?.url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000007-0000-4000-8000-000000000007",
+      "name": "Image OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "i1",
+              "name": "image_url",
+              "value": "={{ $json.url || $json.data[0].url }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000008-0000-4000-8000-000000000008",
+      "name": "Set Image URL",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1920,
+        -190
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "image_url",
+              "value": "https://via.placeholder.com/1024x1024?text=No+Image",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000009-0000-4000-8000-000000000009",
+      "name": "Fallback Image",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1920,
+        190
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 2,
+        "options": {}
+      },
+      "id": "00000010-0000-4000-8000-000000000010",
+      "name": "Merge Image",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        2160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "title",
+              "value": "={{ $('Build Image Prompt').item.json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "body",
+              "value": "={{ $('Build Image Prompt').item.json.body }}",
+              "type": "string"
+            },
+            {
+              "id": "c3",
+              "name": "topic",
+              "value": "={{ $('Build Image Prompt').item.json.topic }}",
+              "type": "string"
+            },
+            {
+              "id": "c4",
+              "name": "content_type",
+              "value": "={{ $('Build Image Prompt').item.json.content_type }}",
+              "type": "string"
+            },
+            {
+              "id": "c5",
+              "name": "word_count",
+              "value": "={{ $('Build Image Prompt').item.json.word_count_actual }}",
+              "type": "number"
+            },
+            {
+              "id": "c6",
+              "name": "image_url",
+              "value": "={{ $json.image_url }}",
+              "type": "string"
+            },
+            {
+              "id": "c7",
+              "name": "created_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000011-0000-4000-8000-000000000011",
+      "name": "Assemble Content",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "1c4RzcqVu_GN-ATgrbHGVyvEH2BSjiVvxD_fzSX5GnC8"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Content Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "created_at": "={{ $json.created_at }}",
+            "title": "={{ $json.title }}",
+            "topic": "={{ $json.topic }}",
+            "content_type": "={{ $json.content_type }}",
+            "word_count": "={{ $json.word_count }}",
+            "image_url": "={{ $json.image_url }}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "00000012-0000-4000-8000-000000000012",
+      "name": "Log to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2640,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "jokpOGxwdIY4x2VP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "name",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "name",
+          "value": "content"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "title": "={{ $json.title }}",
+            "body": "={{ $json.body }}",
+            "topic": "={{ $json.topic }}",
+            "content_type": "={{ $json.content_type }}",
+            "word_count": "={{ $json.word_count }}",
+            "image_url": "={{ $json.image_url }}",
+            "created_at": "={{ $json.created_at }}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "00000013-0000-4000-8000-000000000013",
+      "name": "Save to DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2880,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "V9wjUfVyEwgjayWc",
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "editor@company.com",
+        "subject": "=New draft: {{ $json.title }}",
+        "message": "=Topic: {{ $json.topic }}\nType: {{ $json.content_type }}\nWords: {{ $json.word_count }}\nImage: {{ $json.image_url }}\n\n{{ $json.body }}",
+        "options": {}
+      },
+      "id": "00000014-0000-4000-8000-000000000014",
+      "name": "Email Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3120,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAILCRED0001",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Content Request Form": {
+      "main": [
+        [
+          {
+            "node": "Prepare Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Brief": {
+      "main": [
+        [
+          {
+            "node": "Generate Outline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Outline": {
+      "main": [
+        [
+          {
+            "node": "Generate Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Article": {
+      "main": [
+        [
+          {
+            "node": "Parse Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Article": {
+      "main": [
+        [
+          {
+            "node": "Build Image Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Image Prompt": {
+      "main": [
+        [
+          {
+            "node": "Generate Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Image": {
+      "main": [
+        [
+          {
+            "node": "Image OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image OK?": {
+      "main": [
+        [
+          {
+            "node": "Set Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Image URL": {
+      "main": [
+        [
+          {
+            "node": "Merge Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Image": {
+      "main": [
+        [
+          {
+            "node": "Merge Image",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Image": {
+      "main": [
+        [
+          {
+            "node": "Assemble Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Content": {
+      "main": [
+        [
+          {
+            "node": "Log to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Save to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to DB": {
+      "main": [
+        [
+          {
+            "node": "Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
